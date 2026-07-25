@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#2c3e6b">
+<title>F5 트래커</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#f0f3f8; color:#1c2333; padding-bottom:90px; }
+  header { background:#2c3e6b; color:#fff; padding:calc(env(safe-area-inset-top) + 14px) 16px 14px; position:sticky; top:0; z-index:20; }
+  header h1 { margin:0; font-size:18px; font-weight:600; }
+  #updateBanner { display:none; background:#b8860b; color:#fff; text-align:center; padding:8px; font-size:13px; }
+  main { padding:16px; max-width:520px; margin:0 auto; }
+
+  .card { background:#fff; border-radius:14px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+  .card h2 { margin:0 0 12px; font-size:14px; color:#5a6478; font-weight:600; }
+
+  .bigNum { font-size:34px; font-weight:700; color:#2c3e6b; }
+  .unit { font-size:15px; color:#8a91a3; margin-left:4px; }
+  .subtext { font-size:13px; color:#8a91a3; margin-top:4px; }
+
+  .progressWrap { background:#eef1f7; border-radius:10px; height:14px; margin-top:14px; overflow:hidden; }
+  .progressBar { height:100%; background:linear-gradient(90deg,#2c3e6b,#b8860b); border-radius:10px; transition:width .3s; }
+
+  .row { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0f1f5; }
+  .row:last-child { border-bottom:none; }
+  .rowLabel { font-size:14px; color:#5a6478; }
+  .rowVal { font-size:15px; font-weight:600; }
+
+  .tripItem { display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid #f0f1f5; }
+  .tripItem:last-child { border-bottom:none; }
+  .tripDates { font-size:14px; font-weight:600; }
+  .tripDays { font-size:12px; color:#8a91a3; margin-top:2px; }
+  .flagBad { color:#c0392b; font-weight:700; font-size:11px; background:#fdeceb; padding:2px 8px; border-radius:10px; }
+  .flagOk { color:#1e8a52; font-weight:700; font-size:11px; background:#eaf7ef; padding:2px 8px; border-radius:10px; }
+
+  .emptyState { text-align:center; color:#b0b6c4; padding:24px 0; font-size:13px; }
+
+  .fab { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); width:58px; height:58px; border-radius:50%; background:#2c3e6b; color:#fff; border:none; font-size:28px; box-shadow:0 4px 14px rgba(44,62,107,.4); z-index:30; }
+
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:40; display:none; align-items:flex-end; }
+  .sheet.open { display:flex; }
+  .sheetInner { background:#fff; width:100%; border-radius:20px 20px 0 0; padding:20px 20px calc(env(safe-area-inset-bottom) + 20px); max-height:85vh; overflow-y:auto; }
+  .sheetInner h3 { margin:0 0 16px; font-size:16px; }
+  label { display:block; font-size:13px; color:#5a6478; margin:14px 0 6px; }
+  input[type=date], input[type=number], select { width:100%; padding:12px; border:1px solid #e2e5ec; border-radius:10px; font-size:15px; background:#f8f9fc; }
+  .btnRow { display:flex; gap:10px; margin-top:20px; }
+  .btn { flex:1; padding:13px; border-radius:10px; border:none; font-size:15px; font-weight:600; }
+  .btnPrimary { background:#2c3e6b; color:#fff; }
+  .btnGhost { background:#f0f1f5; color:#5a6478; }
+  .btnDanger { background:#fdeceb; color:#c0392b; }
+
+  .settingsLink { text-align:center; font-size:13px; color:#8a91a3; margin-top:6px; text-decoration:underline; }
+  .disclaimer { font-size:11.5px; color:#b0b6c4; line-height:1.5; margin-top:10px; }
+</style>
+</head>
+<body>
+
+<div id="updateBanner">새 버전이 있습니다. 탭하여 업데이트 <span id="doUpdate" style="text-decoration:underline;">지금 적용</span></div>
+
+<header><h1>F-5-2 체류기간 트래커</h1></header>
+
+<main>
+
+  <div class="card">
+    <h2>누적 인정 체류기간</h2>
+    <div><span class="bigNum" id="accruedDays">0</span><span class="unit">일 / 730일</span></div>
+    <div class="subtext" id="startInfo">외국인등록일부터 계산</div>
+    <div class="progressWrap"><div class="progressBar" id="progressBar" style="width:0%"></div></div>
+    <div class="subtext" id="etaText"></div>
+  </div>
+
+  <div class="card">
+    <h2>요약</h2>
+    <div class="row"><div class="rowLabel">외국인등록일</div><div class="rowVal" id="sumStart">-</div></div>
+    <div class="row"><div class="rowLabel">오늘까지 경과일</div><div class="rowVal" id="sumElapsed">-</div></div>
+    <div class="row"><div class="rowLabel">국외체류 총일수</div><div class="rowVal" id="sumAbroad">-</div></div>
+    <div class="row"><div class="rowLabel">불인정(차감) 일수</div><div class="rowVal" id="sumExcluded">-</div></div>
+    <div class="row"><div class="rowLabel">기준 리셋 발생</div><div class="rowVal" id="sumResetFlag">-</div></div>
+  </div>
+
+  <div class="card">
+    <h2>출입국 기록</h2>
+    <div id="tripList"><div class="emptyState">아직 등록된 출입국 기록이 없습니다.<br>+ 버튼으로 추가하세요.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="settingsLink" id="openSettings">⚙ 설정 (외국인등록일 · 기준일수 · 계산방식)</div>
+    <div class="disclaimer">
+      ※ 본 앱은 참고용 계산 도구입니다. F-5-2 영주자격 국내체류기간 산정의 정확한 기준(국외체류 인정 일수, 리셋 여부 등)은 관할 출입국·외국인청 또는 하이코리아 「외국인체류 안내매뉴얼」을 통해 반드시 재확인하시기 바랍니다.
+    </div>
+  </div>
+
+</main>
+
+<button class="fab" id="fabAdd">+</button>
+
+<!-- Trip entry sheet -->
+<div class="sheet" id="tripSheet">
+  <div class="sheetInner">
+    <h3 id="tripSheetTitle">출입국 기록 추가</h3>
+    <input type="hidden" id="tripId">
+    <label>출국일 (한국 → 외국)</label>
+    <input type="date" id="tripDeparture">
+    <label>입국일 (외국 → 한국)</label>
+    <input type="date" id="tripReturn">
+    <div class="btnRow">
+      <button class="btn btnGhost" id="tripCancel">취소</button>
+      <button class="btn btnPrimary" id="tripSave">저장</button>
+    </div>
+    <div class="btnRow" id="tripDeleteRow" style="display:none;">
+      <button class="btn btnDanger" id="tripDelete" style="width:100%;">이 기록 삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings sheet -->
+<div class="sheet" id="settingsSheet">
+  <div class="sheetInner">
+    <h3>설정</h3>
+    <label>외국인등록증(ARC) 최초 발급일</label>
+    <input type="date" id="setStartDate">
+    <label>목표 누적 일수 (기본 730일 = 2년)</label>
+    <input type="number" id="setTargetDays" value="730">
+    <label>국외체류 인정 기준일수 (이 일수 이하면 전부 인정)</label>
+    <input type="number" id="setThreshold" value="90">
+    <label>기준일수 초과 시 처리 방식</label>
+    <select id="setMode">
+      <option value="exclude">초과분만 차감 (누적은 계속 유지)</option>
+      <option value="reset">해당 출국으로 카운트 리셋 (귀국일부터 재시작)</option>
+    </select>
+    <div class="btnRow">
+      <button class="btn btnGhost" id="settingsCancel">취소</button>
+      <button class="btn btnPrimary" id="settingsSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const APP_VERSION = 'v2026072501';
+const STORAGE_KEY = 'f5t_data';
+
+let db = {
+  startDate: '',
+  targetDays: 730,
+  threshold: 90,
+  mode: 'exclude',
+  trips: [],
+  exportedAt: null
+};
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) db = Object.assign(db, JSON.parse(raw));
+  } catch(e) {}
+}
+
+function save() {
+  db.exportedAt = new Date().toISOString();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  autoSync();
+}
+
+function daysBetween(d1, d2) {
+  const a = new Date(d1 + 'T00:00:00');
+  const b = new Date(d2 + 'T00:00:00');
+  return Math.round((b - a) / 86400000);
+}
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function calc() {
+  const today = todayStr();
+  if (!db.startDate) {
+    return { accrued: 0, elapsed: 0, abroadTotal: 0, excluded: 0, resetHappened: false, effectiveStart: null };
+  }
+
+  let effectiveStart = db.startDate;
+  let resetHappened = false;
+
+  const sortedTrips = db.trips.slice().sort((a,b) => a.departure.localeCompare(b.departure));
+
+  if (db.mode === 'reset') {
+    // find last trip whose duration exceeds threshold; effective start becomes its return date
+    for (const t of sortedTrips) {
+      if (!t.departure || !t.return) continue;
+      if (t.departure < effectiveStart) continue;
+      const dur = daysBetween(t.departure, t.return);
+      if (dur > db.threshold) {
+        effectiveStart = t.return;
+        resetHappened = true;
+      }
+    }
+    const elapsed = Math.max(0, daysBetween(effectiveStart, today));
+    // after reset point, still exclude nothing further unless another reset already captured (we took last one)
+    let abroadTotal = 0;
+    for (const t of sortedTrips) {
+      if (!t.departure || !t.return) continue;
+      if (t.return <= effectiveStart) continue;
+      const start = t.departure > effectiveStart ? t.departure : effectiveStart;
+      abroadTotal += Math.max(0, daysBetween(start, t.return));
+    }
+    return { accrued: elapsed, elapsed, abroadTotal, excluded: 0, resetHappened, effectiveStart };
+  } else {
+    // exclude mode: cumulative days minus (excess over threshold per trip)
+    const elapsed = Math.max(0, daysBetween(db.startDate, today));
+    let abroadTotal = 0;
+    let excluded = 0;
+    for (const t of sortedTrips) {
+      if (!t.departure || !t.return) continue;
+      const dur = Math.max(0, daysBetween(t.departure, t.return));
+      abroadTotal += dur;
+      if (dur > db.threshold) excluded += (dur - db.threshold);
+    }
+    const accrued = Math.max(0, elapsed - excluded);
+    return { accrued, elapsed, abroadTotal, excluded, resetHappened: false, effectiveStart: db.startDate };
+  }
+}
+
+function render() {
+  const r = calc();
+  document.getElementById('accruedDays').textContent = r.accrued;
+  document.getElementById('startInfo').textContent = db.startDate ? ('외국인등록일: ' + db.startDate + (r.resetHappened ? ' (리셋 발생, 실질 기산일 ' + r.effectiveStart + ')' : '')) : '외국인등록일을 설정해주세요';
+  const pct = Math.min(100, Math.round((r.accrued / (db.targetDays||730)) * 100));
+  document.getElementById('progressBar').style.width = pct + '%';
+
+  if (db.startDate && r.accrued < db.targetDays) {
+    const remain = db.targetDays - r.accrued;
+    const eta = new Date();
+    eta.setDate(eta.getDate() + remain);
+    const etaStr = eta.getFullYear() + '-' + String(eta.getMonth()+1).padStart(2,'0') + '-' + String(eta.getDate()).padStart(2,'0');
+    document.getElementById('etaText').textContent = '약 ' + remain + '일 남음 (예상 충족일: ' + etaStr + ', 향후 국외체류 없을 시)';
+  } else if (db.startDate) {
+    document.getElementById('etaText').textContent = '목표 일수를 충족했습니다.';
+  } else {
+    document.getElementById('etaText').textContent = '';
+  }
+
+  document.getElementById('sumStart').textContent = db.startDate || '-';
+  document.getElementById('sumElapsed').textContent = db.startDate ? r.elapsed + '일' : '-';
+  document.getElementById('sumAbroad').textContent = db.startDate ? r.abroadTotal + '일' : '-';
+  document.getElementById('sumExcluded').textContent = db.mode === 'exclude' ? (r.excluded + '일') : '해당없음(리셋방식)';
+  document.getElementById('sumResetFlag').textContent = r.resetHappened ? '예 (' + r.effectiveStart + '부터 재기산)' : '없음';
+
+  renderTrips();
+}
+
+function renderTrips() {
+  const list = document.getElementById('tripList');
+  if (!db.trips.length) {
+    list.innerHTML = '<div class="emptyState">아직 등록된 출입국 기록이 없습니다.<br>+ 버튼으로 추가하세요.</div>';
+    return;
+  }
+  const sorted = db.trips.slice().sort((a,b) => b.departure.localeCompare(a.departure));
+  let html = '';
+  for (const t of sorted) {
+    const dur = (t.departure && t.return) ? daysBetween(t.departure, t.return) : 0;
+    const over = dur > db.threshold;
+    html += '<div class="tripItem" data-id="' + t.id + '">' +
+      '<div>' +
+        '<div class="tripDates">' + t.departure + ' → ' + t.return + '</div>' +
+        '<div class="tripDays">' + dur + '일 국외체류</div>' +
+      '</div>' +
+      '<div class="' + (over ? 'flagBad' : 'flagOk') + '">' + (over ? '기준초과' : '인정') + '</div>' +
+    '</div>';
+  }
+  list.innerHTML = html;
+  list.querySelectorAll('.tripItem').forEach(el => {
+    el.addEventListener('click', () => openTripSheet(el.getAttribute('data-id')));
+  });
+}
+
+// ---- Trip sheet ----
+function openTripSheet(id) {
+  document.getElementById('tripId').value = id || '';
+  if (id) {
+    const t = db.trips.find(x => x.id === id);
+    document.getElementById('tripSheetTitle').textContent = '출입국 기록 수정';
+    document.getElementById('tripDeparture').value = t.departure;
+    document.getElementById('tripReturn').value = t.return;
+    document.getElementById('tripDeleteRow').style.display = 'flex';
+  } else {
+    document.getElementById('tripSheetTitle').textContent = '출입국 기록 추가';
+    document.getElementById('tripDeparture').value = '';
+    document.getElementById('tripReturn').value = '';
+    document.getElementById('tripDeleteRow').style.display = 'none';
+  }
+  document.getElementById('tripSheet').classList.add('open');
+}
+function closeTripSheet() { document.getElementById('tripSheet').classList.remove('open'); }
+
+document.getElementById('fabAdd').addEventListener('click', () => openTripSheet(null));
+document.getElementById('tripCancel').addEventListener('click', closeTripSheet);
+document.getElementById('tripSave').addEventListener('click', () => {
+  const dep = document.getElementById('tripDeparture').value;
+  const ret = document.getElementById('tripReturn').value;
+  if (!dep || !ret) { alert('출국일과 입국일을 모두 입력해주세요.'); return; }
+  if (ret < dep) { alert('입국일이 출국일보다 빠를 수 없습니다.'); return; }
+  const id = document.getElementById('tripId').value;
+  if (id) {
+    const t = db.trips.find(x => x.id === id);
+    t.departure = dep; t.return = ret;
+  } else {
+    db.trips.push({ id: 't' + Date.now(), departure: dep, return: ret });
+  }
+  save();
+  render();
+  closeTripSheet();
+});
+document.getElementById('tripDelete').addEventListener('click', () => {
+  const id = document.getElementById('tripId').value;
+  db.trips = db.trips.filter(x => x.id !== id);
+  save();
+  render();
+  closeTripSheet();
+});
+
+// ---- Settings sheet ----
+function openSettingsSheet() {
+  document.getElementById('setStartDate').value = db.startDate || '';
+  document.getElementById('setTargetDays').value = db.targetDays;
+  document.getElementById('setThreshold').value = db.threshold;
+  document.getElementById('setMode').value = db.mode;
+  document.getElementById('settingsSheet').classList.add('open');
+}
+document.getElementById('openSettings').addEventListener('click', openSettingsSheet);
+document.getElementById('settingsCancel').addEventListener('click', () => document.getElementById('settingsSheet').classList.remove('open'));
+document.getElementById('settingsSave').addEventListener('click', () => {
+  db.startDate = document.getElementById('setStartDate').value;
+  db.targetDays = parseInt(document.getElementById('setTargetDays').value) || 730;
+  db.threshold = parseInt(document.getElementById('setThreshold').value) || 90;
+  db.mode = document.getElementById('setMode').value;
+  save();
+  render();
+  document.getElementById('settingsSheet').classList.remove('open');
+});
+
+// ---- GitHub sync ----
+const GH_OWNER = 'kjsh1028';
+const GH_REPO = 'f5tracker';
+const GH_FILE = 'f5tracker-data.json';
+const GH_TOKEN_KEY = 'f5t_gh_token';
+
+function getToken() { return localStorage.getItem(GH_TOKEN_KEY) || ''; }
+
+async function syncToGH() {
+  const token = getToken();
+  if (!token) return;
+  try {
+    let sha = null;
+    const getRes = await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
+      headers: { 'Authorization': 'token ' + token }
+    });
+    if (getRes.ok) { const j = await getRes.json(); sha = j.sha; }
+    const content = btoa(unescape(encodeURIComponent(JSON.stringify(db))));
+    const body = { message: 'sync ' + new Date().toISOString(), content: content };
+    if (sha) body.sha = sha;
+    await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
+      method: 'PUT',
+      headers: { 'Authorization': 'token ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch(e) { console.error('sync failed', e); }
+}
+function autoSync() { syncToGH(); }
+
+async function loadFromGH() {
+  const token = getToken();
+  if (!token) return;
+  try {
+    const res = await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
+      headers: { 'Authorization': 'token ' + token }
+    });
+    if (!res.ok) return;
+    const j = await res.json();
+    const raw = j.content.replace(/\n/g, '');
+    const decoded = decodeURIComponent(escape(atob(raw)));
+    const remote = JSON.parse(decoded);
+    const localTime = db.exportedAt ? new Date(db.exportedAt).getTime() : 0;
+    const remoteTime = remote.exportedAt ? new Date(remote.exportedAt).getTime() : 0;
+    if (remoteTime > localTime) {
+      db = Object.assign(db, remote);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      render();
+    }
+  } catch(e) { console.error('load from gh failed', e); }
+}
+
+// ---- init ----
+load();
+render();
+loadFromGH().then(render);
+
+// ---- Service worker ----
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          document.getElementById('updateBanner').style.display = 'block';
+        }
+      });
+    });
+  });
+  document.getElementById('doUpdate').addEventListener('click', () => {
+    navigator.serviceWorker.getRegistration().then(reg => {
+      if (reg && reg.waiting) reg.waiting.postMessage('skipWaiting');
+      window.location.reload();
+    });
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload());
+}
+</script>
+</body>
+</html>
