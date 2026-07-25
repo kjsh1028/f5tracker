@@ -1,0 +1,11 @@
+{
+  "name": "F5 트래커",
+  "short_name": "F5트래커",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f0f3f8",
+  "theme_color": "#2c3e6b",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
