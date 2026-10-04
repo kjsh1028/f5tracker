@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'f5t-v2026072503';
+const CACHE_VERSION = 'f5t-v2026100401';
 const ASSETS = ['./index.html', './manifest.json'];
 
 self.addEventListener('install', event => {
