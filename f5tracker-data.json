@@ -1,1 +1,1 @@
-{"startDate":"2026-07-10","targetDays":730,"threshold":90,"safetyMargin":7,"mode":"reset","trips":[],"exportedAt":"2026-10-04T05:05:10.322Z","schemaVersion":2}
+{"startDate":"2026-07-10","targetDays":730,"threshold":90,"safetyMargin":7,"mode":"reset","trips":[{"id":"t1791090326294","departure":"2026-10-03","return":""}],"exportedAt":"2026-10-04T05:05:26.294Z","schemaVersion":2}
