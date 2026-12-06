@@ -77,6 +77,7 @@
 <div id="updateBanner">새 버전이 있습니다. 탭하여 업데이트 <span id="doUpdate" style="text-decoration:underline;">지금 적용</span></div>
 
 <header><h1>F-5-2 체류기간 트래커</h1><button class="headerBtn" id="openSettings">⚙</button></header>
+<div id="syncStatus" onclick="syncNow()" style="font-size:12px;color:#8a93a6;text-align:center;padding:6px 12px 0;cursor:pointer"></div>
 
 <main>
 
@@ -174,7 +175,7 @@
 </div>
 
 <script>
-const APP_VERSION = 'v2026100401';
+const APP_VERSION = 'v2026120601';
 const STORAGE_KEY = 'f5t_data';
 
 let db = {
@@ -184,7 +185,9 @@ let db = {
   safetyMargin: 7,
   mode: 'reset',
   trips: [],
-  exportedAt: null
+  exportedAt: null,
+  settingsAt: 0,
+  deleted: {}
 };
 
 function load() {
@@ -200,12 +203,16 @@ function migrate() {
   db.mode = 'reset';
   if (db.safetyMargin == null) db.safetyMargin = 7;
   db.schemaVersion = 2;
+  if (db.startDate) db.settingsAt = Date.now();
   return true;
 }
 
+function persistLocal() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+}
 function save() {
   db.exportedAt = new Date().toISOString();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  persistLocal();
   autoSync();
 }
 
@@ -526,9 +533,9 @@ document.getElementById('tripSave').addEventListener('click', () => {
   if (clash) { alert('다른 기록(' + clash.departure + ' → ' + (clash.return || '미입국') + ')과 기간이 겹칩니다.'); return; }
   if (id) {
     const t = db.trips.find(x => x.id === id);
-    t.departure = dep; t.return = ret;
+    t.departure = dep; t.return = ret; t.u = Date.now();
   } else {
-    db.trips.push({ id: 't' + Date.now(), departure: dep, return: ret });
+    db.trips.push({ id: 't' + Date.now(), departure: dep, return: ret, u: Date.now() });
   }
   save();
   render();
@@ -537,6 +544,8 @@ document.getElementById('tripSave').addEventListener('click', () => {
 document.getElementById('tripDelete').addEventListener('click', () => {
   const id = document.getElementById('tripId').value;
   db.trips = db.trips.filter(x => x.id !== id);
+  db.deleted = db.deleted || {};
+  db.deleted[id] = Date.now();
   save();
   render();
   closeTripSheet();
@@ -554,79 +563,132 @@ function openSettingsSheet() {
 }
 document.getElementById('openSettings').addEventListener('click', openSettingsSheet);
 document.getElementById('settingsCancel').addEventListener('click', () => document.getElementById('settingsSheet').classList.remove('open'));
-document.getElementById('settingsSave').addEventListener('click', () => {
+document.getElementById('settingsSave').addEventListener('click', async () => {
+  const token = document.getElementById('setGhToken').value.trim();
+  if (token && token !== localStorage.getItem(GH_TOKEN_KEY) && !db.startDate) {
+    // 새 기기: 빈 설정으로 GitHub 데이터를 덮어쓰지 않도록 토큰만 저장하고 먼저 불러온다
+    localStorage.setItem(GH_TOKEN_KEY, token);
+    document.getElementById('settingsSheet').classList.remove('open');
+    await syncNow();
+    render();
+    return;
+  }
+  db.settingsAt = Date.now();
   db.startDate = document.getElementById('setStartDate').value;
   db.targetDays = parseInt(document.getElementById('setTargetDays').value) || 730;
   db.threshold = parseInt(document.getElementById('setThreshold').value) || 90;
   const margin = parseInt(document.getElementById('setMargin').value);
   db.safetyMargin = isNaN(margin) || margin < 0 ? 7 : margin;
   db.mode = document.getElementById('setMode').value;
-  const token = document.getElementById('setGhToken').value.trim();
   if (token) localStorage.setItem(GH_TOKEN_KEY, token);
   save();
   render();
   document.getElementById('settingsSheet').classList.remove('open');
 });
 
-// ---- GitHub sync ----
+// ---- GitHub 동기화 (아이폰·아이패드·PC 공통, 2026-12-06) ----
+// 열 때·화면으로 돌아올 때·저장할 때 GitHub 파일과 합친다.
+// 기록은 id별로 더 최근에 고친 쪽, 삭제는 삭제 표시(deleted)로, 설정은 settingsAt이 더 최근인 쪽을 따른다.
 const GH_OWNER = 'kjsh1028';
 const GH_REPO = 'f5tracker';
 const GH_FILE = 'f5tracker-data.json';
 const GH_TOKEN_KEY = 'f5t_gh_token';
+const GH_API = 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE;
 
-function getToken() { return localStorage.getItem(GH_TOKEN_KEY) || ''; }
-
-async function syncToGH() {
-  const token = getToken();
-  if (!token) return;
-  try {
-    let sha = null;
-    const getRes = await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
-      headers: { 'Authorization': 'token ' + token }
-    });
-    if (getRes.ok) { const j = await getRes.json(); sha = j.sha; }
-    const content = btoa(unescape(encodeURIComponent(JSON.stringify(db))));
-    const body = { message: 'sync ' + new Date().toISOString(), content: content };
-    if (sha) body.sha = sha;
-    await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
-      method: 'PUT',
-      headers: { 'Authorization': 'token ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-  } catch(e) { console.error('sync failed', e); }
+// 이 앱 토큰이 없으면 같은 주소(kjsh1028.github.io)의 LegalTrack 토큰을 쓴다
+function getToken() {
+  let t = localStorage.getItem(GH_TOKEN_KEY) || '';
+  if (!t) { try { t = (JSON.parse(localStorage.getItem('lt_cfg_v7') || '{}').ghToken) || ''; } catch(e) {} }
+  return t;
 }
-function autoSync() { syncToGH(); }
+function b64enc(str) { const b = new TextEncoder().encode(str); let bin = ''; b.forEach(x => bin += String.fromCharCode(x)); return btoa(bin); }
+function b64dec(str) { const bin = atob(str.replace(/\n/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+function setSyncStatus(msg) { const el = document.getElementById('syncStatus'); if (el) el.textContent = msg; }
+function hhmm() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 
-async function loadFromGH() {
+const SETTING_FIELDS = ['startDate', 'targetDays', 'threshold', 'safetyMargin', 'mode', 'schemaVersion', 'settingsAt'];
+function settingsTime(x) { return x.settingsAt || (x.exportedAt ? new Date(x.exportedAt).getTime() : 0); }
+
+function mergeData(local, remote) {
+  if (!remote) return normalize(local);
+  const out = {};
+  const src = settingsTime(local) > settingsTime(remote) ? local : remote;
+  SETTING_FIELDS.forEach(k => { if (src[k] !== undefined) out[k] = src[k]; });
+  out.settingsAt = settingsTime(src);
+  const deleted = Object.assign({}, remote.deleted || {});
+  Object.entries(local.deleted || {}).forEach(([id, t]) => { if (!deleted[id] || t > deleted[id]) deleted[id] = t; });
+  const map = {};
+  (remote.trips || []).forEach(t => { map[t.id] = t; });
+  (local.trips || []).forEach(t => { const r = map[t.id]; if (!r || (t.u || 0) > (r.u || 0)) map[t.id] = t; });
+  out.trips = Object.values(map).filter(t => !deleted[t.id]);
+  out.deleted = deleted;
+  const times = [local.exportedAt, remote.exportedAt].filter(Boolean).sort();
+  out.exportedAt = times.length ? times[times.length - 1] : null;
+  return normalize(Object.assign({}, local, out));
+}
+function normalize(x) {
+  x.trips = (x.trips || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  x.deleted = x.deleted || {};
+  return x;
+}
+function sameData(a, b) {
+  const pick = x => JSON.stringify([SETTING_FIELDS.map(k => x[k]), x.trips, x.deleted]);
+  return pick(a) === pick(b);
+}
+
+async function ghGet(token) {
+  const r = await fetch(GH_API + '?t=' + Date.now(), { headers: { 'Authorization': 'token ' + token, 'Accept': 'application/vnd.github+json' }, cache: 'no-store' });
+  if (r.status === 404) return { data: null, sha: null };
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  return { data: JSON.parse(b64dec(j.content)), sha: j.sha };
+}
+
+let syncing = null, syncAgain = false;
+async function syncNow() {
   const token = getToken();
-  if (!token) return;
-  try {
-    const res = await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_FILE, {
-      headers: { 'Authorization': 'token ' + token }
-    });
-    if (!res.ok) return;
-    const j = await res.json();
-    const raw = j.content.replace(/\n/g, '');
-    const decoded = decodeURIComponent(escape(atob(raw)));
-    const remote = JSON.parse(decoded);
-    const localTime = db.exportedAt ? new Date(db.exportedAt).getTime() : 0;
-    const remoteTime = remote.exportedAt ? new Date(remote.exportedAt).getTime() : 0;
-    if (remoteTime > localTime) {
-      // 옛 버전 데이터면 schemaVersion을 비워 migrate()가 다시 적용되게 한다
-      db = Object.assign(db, { schemaVersion: undefined }, remote);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-      render();
+  if (!token) { setSyncStatus('동기화 꺼짐 · ⚙ 설정에서 GitHub 토큰을 넣으면 다른 기기와 맞춰집니다'); return; }
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => {
+    setSyncStatus('동기화 중…');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { data: remote, sha } = await ghGet(token);
+        const merged = mergeData(db, remote);
+        const changed = !sameData(merged, db);
+        db = merged; persistLocal();
+        if (changed) render();
+        if (remote && sameData(merged, remote)) break;
+        const body = { message: 'sync ' + new Date().toISOString(), content: b64enc(JSON.stringify(merged)) };
+        if (sha) body.sha = sha;
+        const p = await fetch(GH_API, { method: 'PUT', headers: { 'Authorization': 'token ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (p.status === 409 || p.status === 422) continue; // 다른 기기가 먼저 저장함 → 다시 받아 합침
+        if (!p.ok) throw new Error('HTTP ' + p.status);
+        break;
+      }
+      setSyncStatus('✓ 동기화됨 ' + hhmm() + ' · 눌러서 다시 동기화');
+    } catch(e) {
+      const m = String(e.message || e);
+      setSyncStatus('⚠ 동기화 실패 (' + m + ')' + (/401|403|404/.test(m) ? ' · 토큰 권한 확인' : ' · 눌러서 다시 시도'));
     }
-  } catch(e) { console.error('load from gh failed', e); }
+  })();
+  try { await syncing; } finally { syncing = null; }
+  if (syncAgain) { syncAgain = false; return syncNow(); }
 }
+let syncTimer = null;
+function autoSync() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
 
 // ---- init ----
 load();
-const migratedLocal = migrate();
+migrate();
+normalize(db);
 render();
-loadFromGH().then(() => {
-  if (migrate() || migratedLocal) save();
+syncNow().then(() => {
+  if (migrate()) save();
   render();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') syncNow();
 });
 
 // ---- Service worker (캐싱용) ----
